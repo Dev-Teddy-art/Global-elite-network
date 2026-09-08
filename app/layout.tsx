@@ -38,8 +38,8 @@ export const metadata: Metadata = {
     telephone: false,
   },
   icons: {
-    icon: 'favicon.ico/icon.png',
-    apple: '/icon.png',
+    icon: 'favicon.ico\\icon.png',
+    apple: 'favicon.ico\icon.png',
   },
   alternates: {
     canonical: 'https://globalsaleselite.com',
@@ -101,15 +101,20 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
 
   return (
     <html lang="en" suppressHydrationWarning>
-      <body className="bg-slate-50 dark:bg-[#0B0E14] text-slate-900 dark:text-white min-h-screen flex flex-col justify-between selection:bg-[#FF6B4A] selection:text-white overflow-x-hidden transition-colors duration-300">
+      <head>
         <script
           type="application/ld+json"
           dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
         />
+      </head>
+      <body
+        suppressHydrationWarning
+        className="bg-slate-50 dark:bg-[#0B0E14] text-slate-900 dark:text-white min-h-screen flex flex-col justify-between selection:bg-[#FF6B4A] selection:text-white overflow-x-hidden transition-colors duration-300"
+      >
         <ThemeProvider attribute="class" defaultTheme="dark" enableSystem={false}>
           <Navbar />
 
-          <main className="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 pt-24 lg:pt-28 pb-8 overflow-x-hidden">
+          <main className="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 pt-36 sm:pt-40 pb-12 overflow-x-hidden">
             {children}
           </main>
 

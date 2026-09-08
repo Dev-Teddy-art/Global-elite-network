@@ -5,7 +5,8 @@ import { useSearchParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { supabase } from '@/lib/supabase';
 
-// ⚙️ REGISTRATION FEE: Active (₦5,000 GTBank payment + proof upload)
+// ⚙️ REGISTRATION FEE TOGGLE:
+// Enforced payment + proof upload
 const REQUIRE_PAYMENT = true;
 
 function SignupForm() {
@@ -20,9 +21,9 @@ function SignupForm() {
   const [phone, setPhone] = useState('');
   const [referralCode, setReferralCode] = useState('');
   
-  // Checkout State
+  // Checkout & Timer State
   const [step, setStep] = useState<1 | 2>(1);
-  const [timeLeft, setTimeLeft] = useState(20 * 60);
+  const [timeLeft, setTimeLeft] = useState(20 * 60); // 20 minutes
   const [proofFile, setProofFile] = useState<File | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
@@ -51,7 +52,7 @@ function SignupForm() {
       const cleanEmail = email.trim().toLowerCase();
       const cleanRef = referralCode.trim();
 
-      // 1. Case-insensitive sponsor resolution
+      // 1. Resolve Sponsor ID if referral code was provided
       let resolvedSponsorId: string | null = null;
       if (cleanRef) {
         const { data: sponsor } = await supabase
@@ -94,14 +95,14 @@ function SignupForm() {
               full_name: cleanName,
               phone_number: phone.trim(),
               referred_by: resolvedSponsorId || cleanRef || null,
-              is_approved: false, // Locked until admin review
+              is_approved: false, // Locked until admin approves receipt
               role: 'agent',
               ...(receiptUrl ? { avatar_url: receiptUrl } : {}),
             },
             { onConflict: 'id' }
           );
 
-        // 4. Create registration audit record for the admin dashboard
+        // 4. Create registration audit record for admin receipt audit
         await supabase
           .from('registration_requests')
           .insert({
@@ -111,16 +112,16 @@ function SignupForm() {
             phone_number: phone.trim(),
             referred_by: cleanRef || null,
             amount: 5000,
-            proof_url: receiptUrl || 'NO_PROOF_UPLOADED',
+            proof_url: receiptUrl || 'NO_RECEIPT_ATTACHED',
             status: 'pending',
           });
       }
 
-      // 5. Sign out and notify user to await approval
+      // 5. Sign out session and instruct user to await admin confirmation
       await supabase.auth.signOut();
 
       alert(
-        'Registration submitted successfully! Your ₦5,000 transfer receipt has been forwarded for admin verification. You will be able to log in once your account is activated.'
+        'Registration submitted successfully! Your GTB transfer receipt has been sent to our admin desk. Your account will be activated shortly once verified.'
       );
       router.push('/login');
     } catch (err: any) {
@@ -136,13 +137,19 @@ function SignupForm() {
       return alert('Please fill in all required fields.');
     }
 
-    setStep(2);
-    setTimeLeft(20 * 60);
+    if (!REQUIRE_PAYMENT) {
+      await registerUser(null);
+    } else {
+      setStep(2);
+      setTimeLeft(20 * 60); // Reset timer to 20 mins upon reaching payment step
+    }
   };
 
   const handlePaidSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!proofFile) return alert('Please upload your payment receipt or transfer proof.');
+    if (!proofFile) {
+      return alert('Please upload your payment receipt or transfer proof.');
+    }
 
     setSubmitting(true);
     try {
@@ -184,6 +191,7 @@ function SignupForm() {
           </span>
         </div>
 
+        {/* STEP 1: FORM CREDENTIALS */}
         {step === 1 && (
           <form onSubmit={handleStepOneSubmit} className="space-y-4">
             <div>
@@ -194,7 +202,7 @@ function SignupForm() {
                 value={fullName}
                 onChange={(e) => setFullName(e.target.value)}
                 placeholder="e.g. Nancy Ugwah"
-                className="w-full bg-slate-50 dark:bg-[#0B0E14] border border-slate-200 dark:border-slate-800 rounded-xl p-3 text-xs text-slate-900 dark:text-white"
+                className="w-full bg-slate-50 dark:bg-[#0B0E14] border border-slate-200 dark:border-slate-800 rounded-xl p-3 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-[#FF6B4A]"
               />
             </div>
 
@@ -206,7 +214,7 @@ function SignupForm() {
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="agent@example.com"
-                className="w-full bg-slate-50 dark:bg-[#0B0E14] border border-slate-200 dark:border-slate-800 rounded-xl p-3 text-xs text-slate-900 dark:text-white"
+                className="w-full bg-slate-50 dark:bg-[#0B0E14] border border-slate-200 dark:border-slate-800 rounded-xl p-3 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-[#FF6B4A]"
               />
             </div>
 
@@ -219,7 +227,7 @@ function SignupForm() {
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="••••••••"
-                  className="w-full bg-slate-50 dark:bg-[#0B0E14] border border-slate-200 dark:border-slate-800 rounded-xl p-3 pr-11 text-xs text-slate-900 dark:text-white"
+                  className="w-full bg-slate-50 dark:bg-[#0B0E14] border border-slate-200 dark:border-slate-800 rounded-xl p-3 pr-11 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-[#FF6B4A]"
                 />
                 <button
                   type="button"
@@ -248,7 +256,7 @@ function SignupForm() {
                 value={phone}
                 onChange={(e) => setPhone(e.target.value)}
                 placeholder="+234..."
-                className="w-full bg-slate-50 dark:bg-[#0B0E14] border border-slate-200 dark:border-slate-800 rounded-xl p-3 text-xs text-slate-900 dark:text-white"
+                className="w-full bg-slate-50 dark:bg-[#0B0E14] border border-slate-200 dark:border-slate-800 rounded-xl p-3 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-[#FF6B4A]"
               />
             </div>
 
@@ -261,7 +269,7 @@ function SignupForm() {
                 value={referralCode}
                 onChange={(e) => setReferralCode(e.target.value)}
                 placeholder="Sponsor code if referred"
-                className="w-full bg-slate-50 dark:bg-[#0B0E14] border border-slate-200 dark:border-slate-800 rounded-xl p-3 text-xs font-mono text-amber-600 dark:text-amber-400"
+                className="w-full bg-slate-50 dark:bg-[#0B0E14] border border-slate-200 dark:border-slate-800 rounded-xl p-3 text-xs font-mono text-amber-600 dark:text-amber-400 focus:outline-none focus:border-[#FF6B4A]"
               />
             </div>
 
@@ -275,6 +283,7 @@ function SignupForm() {
           </form>
         )}
 
+        {/* STEP 2: PAYMENT WINDOW & RECEIPT UPLOAD */}
         {step === 2 && (
           <form onSubmit={handlePaidSubmit} className="space-y-5">
             <div className="bg-amber-500/10 border border-amber-500/30 rounded-2xl p-4 flex justify-between items-center text-amber-600 dark:text-amber-400">
@@ -297,7 +306,7 @@ function SignupForm() {
 
               <div className="flex justify-between items-center border-b border-slate-200 dark:border-slate-800 pb-2">
                 <span className="text-xs text-slate-500">Account Number:</span>
-                <code className="text-sm font-mono font-bold text-[#FF6B4A]">3005320529</code>
+                <code className="text-sm font-mono font-bold text-[#FF6B4A]">3005320206</code>
               </div>
 
               <div className="flex justify-between items-center">
@@ -308,14 +317,14 @@ function SignupForm() {
 
             <div className="space-y-2">
               <label className="block text-xs font-semibold text-slate-500 dark:text-slate-400">
-                Upload Payment Screenshot / Receipt *
+                Upload Payment Screenshot / Transfer Receipt *
               </label>
               <input
                 type="file"
                 required
                 accept="image/*,.pdf"
                 onChange={(e) => setProofFile(e.target.files?.[0] || null)}
-                className="w-full bg-slate-50 dark:bg-[#0B0E14] border border-slate-200 dark:border-slate-800 rounded-xl p-2.5 text-xs text-slate-500 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-[#FF6B4A] file:text-white"
+                className="w-full bg-slate-50 dark:bg-[#0B0E14] border border-slate-200 dark:border-slate-800 rounded-xl p-2.5 text-xs text-slate-500 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-[#FF6B4A] file:text-white cursor-pointer"
               />
             </div>
 
@@ -333,7 +342,7 @@ function SignupForm() {
                 disabled={submitting || timeLeft <= 0}
                 className="w-full bg-[#FF6B4A] hover:bg-[#e05638] text-white font-bold py-3 rounded-xl text-xs transition disabled:opacity-50 shadow-lg shadow-[#FF6B4A]/25"
               >
-                {submitting ? 'Submitting Receipt...' : 'Complete Registration'}
+                {submitting ? 'Submitting...' : 'Complete Registration'}
               </button>
             </div>
           </form>

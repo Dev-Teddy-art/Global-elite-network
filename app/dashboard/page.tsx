@@ -37,6 +37,8 @@ export default function UserDashboard() {
       return;
     }
 
+    const isRootAdmin = user.email?.toLowerCase() === 'info@globalsaleselite.com';
+
     // 1. Fetch profile with fallback
     let { data: prof } = await supabase
       .from('profiles')
@@ -54,108 +56,110 @@ export default function UserDashboard() {
     }
 
     // Recover real full name from user metadata if profile table has placeholder
-    const realFullName =
-      prof?.full_name && prof.full_name !== 'Agent'
-        ? prof.full_name
-        : user.user_metadata?.full_name || 'Agent';
+    const realFullName = isRootAdmin
+      ? 'Global Sales Elite (Admin)'
+      : prof?.full_name && prof.full_name !== 'Agent'
+      ? prof.full_name
+      : user.user_metadata?.full_name || 'Agent';
 
-    if (prof) {
-      // Auto-generate referral code on the fly if missing/null in the database
-      let activeReferralCode = prof.referral_code;
-      if (!activeReferralCode || activeReferralCode === '...') {
-        activeReferralCode = 'GSE' + Math.random().toString(36).substring(2, 8).toUpperCase();
-        await supabase
-          .from('profiles')
-          .update({ referral_code: activeReferralCode })
-          .eq('id', user.id);
-      }
+    const rootReferralCode = isRootAdmin ? 'GLOBALSALESADMIN100' : prof?.referral_code;
 
-      setProfile({
-        ...prof,
-        full_name: realFullName,
-        referral_code: activeReferralCode,
-      });
-      setPhone(prof.phone_number || '');
-      setDob(prof.date_of_birth || '');
-      setBankName(prof.bank_name || '');
-      setAccountNumber(prof.account_number || '');
-      setAccountName(prof.account_name || '');
-
-      // Approved sales count
-      const { count } = await supabase
-        .from('sales')
-        .select('*', { count: 'exact', head: true })
-        .eq('seller_id', user.id)
-        .eq('status', 'approved');
-
-      setApprovedSalesCount(count || 0);
-
-      // Total user sales list
-      const { data: salesList } = await supabase
-        .from('sales')
-        .select('*')
-        .eq('seller_id', user.id)
-        .order('created_at', { ascending: false });
-
-      setUserSales(salesList || []);
-
-      // Total earned commissions
-      const { data: comms } = await supabase
-        .from('commissions')
-        .select('amount')
-        .eq('user_id', user.id);
-
-      const totalEarned = comms?.reduce((sum, item) => sum + Number(item.amount), 0) || 0;
-      setTotalCommissions(totalEarned);
-
-      // Level 1 Referrals
-      const { data: l1 } = await supabase
-        .from('profiles')
-        .select('id, full_name, email, referral_code, created_at')
-        .or(`referred_by.eq.${user.id},referred_by.eq.${activeReferralCode}`);
-
-      setLevel1Users(l1 || []);
-
-      // Level 2 Referrals
-      if (l1 && l1.length > 0) {
-        const l1Ids = l1.map((u) => u.id).filter(Boolean);
-        const l1Codes = l1.map((u) => u.referral_code).filter(Boolean);
-
-        const filterQueries = [
-          ...l1Ids.map((id) => `referred_by.eq.${id}`),
-          ...l1Codes.map((code) => `referred_by.eq.${code}`)
-        ].join(',');
-
-        if (filterQueries) {
-          const { data: l2 } = await supabase
-            .from('profiles')
-            .select('id, full_name, email, referral_code, referred_by, created_at')
-            .or(filterQueries);
-
-          setLevel2Users(l2 || []);
-        }
-      }
-    } else {
-      // Fallback if profile row is completely missing: create on the fly
-      const fallbackCode = 'GSE' + Math.random().toString(36).substring(2, 8).toUpperCase();
-      
+    let activeReferralCode = rootReferralCode;
+    if (!activeReferralCode || activeReferralCode === '...') {
+      activeReferralCode = 'GSE' + Math.random().toString(36).substring(2, 8).toUpperCase();
       await supabase
         .from('profiles')
-        .upsert({
-          id: user.id,
-          email: user.email,
-          full_name: realFullName,
-          role: 'agent',
-          is_approved: true,
-          referral_code: fallbackCode,
-        });
+        .update({ referral_code: activeReferralCode })
+        .eq('id', user.id);
+    }
 
-      setProfile({
-        id: user.id,
-        email: user.email,
-        full_name: realFullName,
-        referral_code: fallbackCode,
-      });
+    const activeBank = prof?.bank_name || (isRootAdmin ? 'Guaranty Trust Bank (GTB)' : '');
+    const activeAccNum = prof?.account_number || (isRootAdmin ? '3005320206' : '');
+    const activeAccName = prof?.account_name || (isRootAdmin ? 'GLOBAL SALES ELITE' : '');
+
+    const currentProfileData = {
+      id: user.id,
+      email: user.email,
+      full_name: realFullName,
+      role: isRootAdmin ? 'admin' : (prof?.role || 'agent'),
+      is_approved: true,
+      referral_code: activeReferralCode,
+      avatar_url: prof?.avatar_url || null,
+      bank_name: activeBank,
+      account_number: activeAccNum,
+      account_name: activeAccName,
+      phone_number: prof?.phone_number || '',
+      date_of_birth: prof?.date_of_birth || '',
+    };
+
+    if (!prof) {
+      await supabase.from('profiles').upsert(currentProfileData);
+    }
+
+    setProfile(currentProfileData);
+    setPhone(currentProfileData.phone_number);
+    setDob(currentProfileData.date_of_birth);
+    setBankName(activeBank);
+    setAccountNumber(activeAccNum);
+    setAccountName(activeAccName);
+
+    // 2. Approved sales count
+    const { count } = await supabase
+      .from('sales')
+      .select('*', { count: 'exact', head: true })
+      .eq('seller_id', user.id)
+      .eq('status', 'approved');
+
+    setApprovedSalesCount(count || 0);
+
+    // 3. Total user sales list
+    const { data: salesList } = await supabase
+      .from('sales')
+      .select('*')
+      .eq('seller_id', user.id)
+      .order('created_at', { ascending: false });
+
+    setUserSales(salesList || []);
+
+    // 4. Total earned commissions
+    const { data: comms } = await supabase
+      .from('commissions')
+      .select('amount')
+      .eq('user_id', user.id);
+
+    const totalEarned = comms?.reduce((sum, item) => sum + Number(item.amount), 0) || 0;
+    setTotalCommissions(totalEarned);
+
+    // 5. Level 1 Referrals: Strictly query using the sponsor's valid UUID
+    const targetUuid = user.id;
+
+    const { data: l1, error: l1Err } = await supabase
+      .from('profiles')
+      .select('id, full_name, email, referral_code, created_at, referred_by')
+      .eq('referred_by', targetUuid);
+
+    if (l1Err) {
+      console.error('Error fetching L1 downlines:', l1Err.message);
+    }
+
+    setLevel1Users(l1 || []);
+
+    // 6. Level 2 Referrals: Downlines matching any Level 1 UUID
+    if (l1 && l1.length > 0) {
+      const l1Uuids = l1.map((u) => u.id).filter(Boolean);
+
+      if (l1Uuids.length > 0) {
+        const { data: l2, error: l2Err } = await supabase
+          .from('profiles')
+          .select('id, full_name, email, referral_code, referred_by, created_at')
+          .in('referred_by', l1Uuids);
+
+        if (l2Err) {
+          console.error('Error fetching L2 downlines:', l2Err.message);
+        }
+
+        setLevel2Users(l2 || []);
+      }
     }
   };
 
@@ -292,9 +296,10 @@ export default function UserDashboard() {
   };
 
   return (
-    <div className="space-y-8 max-w-4xl mx-auto py-6">
-      {/* Profile Summary Card */}
-      <div className="bg-white dark:bg-[#121620]/80 p-8 rounded-3xl border border-slate-200 dark:border-slate-800/80 shadow-2xl space-y-6">
+    <div className="space-y-8 max-w-4xl mx-auto pt-8 sm:pt-12 pb-16">
+      
+      {/* 1. Profile Summary Card */}
+      <div className="bg-white dark:bg-[#121620]/80 p-8 rounded-3xl border border-slate-200 dark:border-slate-800/80 shadow-2xl space-y-6 relative z-10">
         <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-6">
           <div className="flex items-center gap-4">
             {profile?.avatar_url ? (
@@ -356,7 +361,7 @@ export default function UserDashboard() {
         </div>
       </div>
 
-      {/* Financial Metrics Cards */}
+      {/* 2. Financial Metrics Cards */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
         <div className="bg-white dark:bg-[#121620]/80 p-6 rounded-3xl border border-slate-200 dark:border-slate-800/80 shadow-2xl space-y-2">
           <p className="text-[10px] font-bold text-slate-500 uppercase">Total Earned Commissions</p>
@@ -371,7 +376,7 @@ export default function UserDashboard() {
         </div>
       </div>
 
-      {/* MY REFERRALS BINARY NETWORK TREE */}
+      {/* 3. MY REFERRALS BINARY NETWORK TREE */}
       <div className="bg-white dark:bg-[#121620]/80 p-8 rounded-3xl border border-slate-200 dark:border-slate-800/80 shadow-2xl space-y-6">
         <div className="flex justify-between items-center border-b border-slate-100 dark:border-slate-800/80 pb-4">
           <div className="space-y-1">
@@ -409,10 +414,7 @@ export default function UserDashboard() {
 
                 <div className="w-full grid grid-cols-2 gap-8 pt-4">
                   {level1Users.map((l1) => {
-                    const directSubDownlines = level2Users.filter((l2) => {
-                      const ref = l2.referred_by?.trim().toLowerCase();
-                      return ref === l1.id?.trim().toLowerCase() || ref === l1.referral_code?.trim().toLowerCase();
-                    });
+                    const directSubDownlines = level2Users.filter((l2) => l2.referred_by === l1.id);
 
                     return (
                       <div key={l1.id} className="flex flex-col items-center">
@@ -463,7 +465,7 @@ export default function UserDashboard() {
         </div>
       </div>
 
-      {/* Log Sale Form */}
+      {/* 4. Log Sale Form */}
       <div className="bg-white dark:bg-[#121620]/80 p-8 rounded-3xl border border-slate-200 dark:border-slate-800/80 shadow-2xl space-y-6">
         <h2 className="text-xl font-bold text-slate-900 dark:text-white">Log New Sale for Approval</h2>
 
@@ -502,7 +504,7 @@ export default function UserDashboard() {
         </form>
       </div>
 
-      {/* RECENT LOGGED SALES HISTORY */}
+      {/* 5. RECENT LOGGED SALES HISTORY */}
       <div className="bg-white dark:bg-[#121620]/80 p-8 rounded-3xl border border-slate-200 dark:border-slate-800/80 shadow-2xl space-y-6">
         <div className="flex justify-between items-center border-b border-slate-100 dark:border-slate-800/80 pb-4">
           <div>
@@ -549,7 +551,7 @@ export default function UserDashboard() {
         </div>
       </div>
 
-      {/* Account & Bank Settings Form */}
+      {/* 6. Account & Bank Settings Form */}
       <div className="bg-white dark:bg-[#121620]/80 p-8 rounded-3xl border border-slate-200 dark:border-slate-800/80 shadow-2xl space-y-6">
         <h2 className="text-xl font-bold text-slate-900 dark:text-white">Account & Bank Settings</h2>
         
@@ -631,6 +633,7 @@ export default function UserDashboard() {
           </div>
         </form>
       </div>
+
     </div>
   );
 }
