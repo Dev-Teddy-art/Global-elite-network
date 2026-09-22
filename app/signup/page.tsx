@@ -9,6 +9,9 @@ import { supabase } from '@/lib/supabase';
 // Enforced payment + proof upload
 const REQUIRE_PAYMENT = true;
 
+// 🔑 SECRET FREE BYPASS CODES (Discreet & private to GSE Admin)
+const FREE_ADMIN_CODES = ['GSEFREEVIP', 'GSEADMINFREE', 'GLOBALSALESFREE'];
+
 function SignupForm() {
   const searchParams = useSearchParams();
   const router = useRouter();
@@ -29,8 +32,12 @@ function SignupForm() {
 
   useEffect(() => {
     const ref = searchParams.get('ref');
-    if (ref) setReferralCode(ref);
+    if (ref) setReferralCode(ref.trim());
   }, [searchParams]);
+
+  const isFreeBypassCode = (code: string) => {
+    return FREE_ADMIN_CODES.includes(code.trim().toUpperCase());
+  };
 
   // 20-Minute Countdown Timer
   useEffect(() => {
@@ -45,37 +52,47 @@ function SignupForm() {
     return `${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}`;
   };
 
-  const registerUser = async (receiptUrl: string | null) => {
+  const registerUser = async (receiptUrl: string | null, isVipFree: boolean = false) => {
     setSubmitting(true);
     try {
       const cleanName = fullName.trim();
       const cleanEmail = email.trim().toLowerCase();
       const cleanRef = referralCode.trim();
 
-      // 1. Resolve Sponsor ID if referral code was provided
+      // 1. Resolve Admin Root UUID as default sponsor
+      const { data: adminProfile } = await supabase
+        .from('profiles')
+        .select('id')
+        .or('email.eq.info@globalsaleselite.com,referral_code.eq.GLOBALSALESADMIN100')
+        .maybeSingle();
+
+      const adminUuid = adminProfile?.id || null;
+
       let resolvedSponsorId: string | null = null;
-      if (cleanRef) {
+
+      if (isVipFree) {
+        // Force direct mapping to root admin UUID
+        resolvedSponsorId = adminUuid;
+      } else if (cleanRef) {
         const { data: sponsor } = await supabase
           .from('profiles')
           .select('id, referral_code')
           .or(`referral_code.ilike.${cleanRef},id.eq.${cleanRef},email.ilike.${cleanRef}`)
           .maybeSingle();
 
-        if (sponsor) {
-          resolvedSponsorId = sponsor.id;
-        } else {
-          resolvedSponsorId = cleanRef;
-        }
+        resolvedSponsorId = sponsor ? sponsor.id : adminUuid;
+      } else {
+        resolvedSponsorId = adminUuid;
       }
 
-      // 2. Create Auth User with user_metadata populated
+      // 2. Create Auth User
       const { data: authData, error: authError } = await supabase.auth.signUp({
         email: cleanEmail,
         password,
         options: {
           data: {
             full_name: cleanName,
-            referred_by: resolvedSponsorId || cleanRef || null,
+            referred_by: resolvedSponsorId,
           },
         },
       });
@@ -85,7 +102,7 @@ function SignupForm() {
       const userId = authData.user?.id;
 
       if (userId) {
-        // 3. Upsert into profiles directly
+        // 3. Upsert into profiles directly (UUID safe)
         await supabase
           .from('profiles')
           .upsert(
@@ -94,35 +111,37 @@ function SignupForm() {
               email: cleanEmail,
               full_name: cleanName,
               phone_number: phone.trim(),
-              referred_by: resolvedSponsorId || cleanRef || null,
-              is_approved: false, // Locked until admin approves receipt
+              referred_by: resolvedSponsorId,
+              is_approved: isVipFree ? true : false, // VIP free registrations activate immediately
               role: 'agent',
               ...(receiptUrl ? { avatar_url: receiptUrl } : {}),
             },
             { onConflict: 'id' }
           );
 
-        // 4. Create registration audit record for admin receipt audit
+        // 4. Create registration audit record for administrative bookkeeping
         await supabase
           .from('registration_requests')
           .insert({
             full_name: cleanName,
             email: cleanEmail,
-            password: 'REGISTERED_PENDING_APPROVAL',
+            password: 'REGISTERED_ACCOUNT',
             phone_number: phone.trim(),
-            referred_by: cleanRef || null,
-            amount: 5000,
-            proof_url: receiptUrl || 'NO_RECEIPT_ATTACHED',
-            status: 'pending',
+            referred_by: isVipFree ? 'GLOBALSALESADMIN100 (Direct Admin)' : (cleanRef || 'GLOBALSALESADMIN100'),
+            amount: isVipFree ? 0 : 5000,
+            proof_url: isVipFree ? 'SPECIAL_ADMIN_INVITE' : (receiptUrl || 'NO_RECEIPT_ATTACHED'),
+            status: isVipFree ? 'approved' : 'pending',
           });
       }
 
-      // 5. Sign out session and instruct user to await admin confirmation
       await supabase.auth.signOut();
 
-      alert(
-        'Registration submitted successfully! Your GTB transfer receipt has been sent to our admin desk. Your account will be activated shortly once verified.'
-      );
+      if (isVipFree) {
+        alert('Registration successful! Your agent account is active. You can now log in.');
+      } else {
+        alert('Registration submitted successfully! Your payment proof has been forwarded to our admin desk for verification.');
+      }
+
       router.push('/login');
     } catch (err: any) {
       alert(`Registration error: ${err.message}`);
@@ -137,8 +156,14 @@ function SignupForm() {
       return alert('Please fill in all required fields.');
     }
 
+    // Silent check for executive free bypass code
+    if (isFreeBypassCode(referralCode)) {
+      await registerUser(null, true);
+      return;
+    }
+
     if (!REQUIRE_PAYMENT) {
-      await registerUser(null);
+      await registerUser(null, false);
     } else {
       setStep(2);
       setTimeLeft(20 * 60); // Reset timer to 20 mins upon reaching payment step
@@ -166,7 +191,7 @@ function SignupForm() {
         .from('avatars')
         .getPublicUrl(fileName);
 
-      await registerUser(publicUrl);
+      await registerUser(publicUrl, false);
     } catch (err: any) {
       alert(`Upload error: ${err.message}`);
       setSubmitting(false);
@@ -269,7 +294,7 @@ function SignupForm() {
                 value={referralCode}
                 onChange={(e) => setReferralCode(e.target.value)}
                 placeholder="Sponsor code if referred"
-                className="w-full bg-slate-50 dark:bg-[#0B0E14] border border-slate-200 dark:border-slate-800 rounded-xl p-3 text-xs font-mono text-amber-600 dark:text-amber-400 focus:outline-none focus:border-[#FF6B4A]"
+                className="w-full bg-slate-50 dark:bg-[#0B0E14] border border-slate-200 dark:border-slate-800 rounded-xl p-3 text-xs font-mono text-amber-600 dark:text-amber-400 uppercase tracking-wider focus:outline-none focus:border-[#FF6B4A]"
               />
             </div>
 
