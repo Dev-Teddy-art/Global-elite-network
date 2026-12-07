@@ -39,14 +39,14 @@ export default function LoginPage() {
       // 3. Resilient profile check
       let { data: profile } = await supabase
         .from('profiles')
-        .select('id, role, is_approved')
+        .select('id, role')
         .eq('id', data.user.id)
         .maybeSingle();
 
       if (!profile) {
         const { data: profileByEmail } = await supabase
           .from('profiles')
-          .select('id, role, is_approved')
+          .select('id, role')
           .eq('email', cleanEmail)
           .maybeSingle();
         profile = profileByEmail;
@@ -57,15 +57,7 @@ export default function LoginPage() {
         return;
       }
 
-      // 4. Verification Check
-      if (profile && profile.is_approved === false) {
-        await supabase.auth.signOut();
-        setErrorMsg('Your account is pending admin approval. You will gain access once confirmed.');
-        setLoading(false);
-        return;
-      }
-
-      // 5. Navigate to Dashboard
+      // 4. Navigate to Dashboard
       router.push('/dashboard');
     } catch (err: any) {
       setErrorMsg(err.message || 'Invalid login credentials. Please check your email and password.');
